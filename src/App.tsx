@@ -15,6 +15,7 @@ interface ItemState {
 
 function App() {
   const [items, setItems] = useState<ItemState[]>([]);
+  const [maxSizeMB, setMaxSizeMB] = useState(2); // 預設2MB
   const itemsRef = useRef<ItemState[]>(items);
   const processingRef = useRef(false);
 
@@ -80,6 +81,12 @@ function App() {
   }, [compressImage]);
 
   const onDrop = useCallback((acceptedFiles: File[], fileRejections: any[]) => {
+    // 依目前總數限制本次可接受的數量
+    const remaining = Math.max(0, 100 - itemsRef.current.length);
+    if (acceptedFiles.length > remaining) {
+      alert(`本次可加入的檔案上限為 ${remaining} 個`);
+      return;
+    }
     const prepared: ItemState[] = [];
     acceptedFiles.forEach(file => {
       const isJpg = file.type === 'image/jpeg' || /\.jpe?g$/i.test(file.name);
@@ -87,10 +94,24 @@ function App() {
         prepared.push({ id: crypto.randomUUID(), file, name: file.name, status: 'error', errorMsg: '僅支援 JPG' });
         return;
       }
+      // 2MB 限制，超過則標示錯誤
+      const MAX_BYTES = maxSizeMB * 1024 * 1024;
+      if (file.size > MAX_BYTES) {
+        prepared.push({ id: crypto.randomUUID(), file, name: file.name, status: 'error', errorMsg: '[檔案過大]' });
+        return;
+      }
       prepared.push({ id: crypto.randomUUID(), file, name: file.name, status: 'pending' });
     });
     fileRejections.forEach((rej: any) => {
-      prepared.push({ id: crypto.randomUUID(), file: rej.file, name: rej.file.name, status: 'error', errorMsg: rej.errors?.map((e: any) => e.message).join(', ') || '檔案被拒絕' });
+      const errors = Array.isArray(rej.errors) ? rej.errors : [];
+      const invalidType = errors.some((e: any) => e.code === 'file-invalid-type');
+      const tooLarge = errors.some((e: any) => e.code === 'file-too-large');
+      const msg = invalidType
+        ? '僅支援 JPG'
+        : tooLarge
+          ? '[檔案過大]'
+          : (errors.map((e: any) => e.message).join(', ') || '檔案被拒絕');
+      prepared.push({ id: crypto.randomUUID(), file: rej.file, name: rej.file.name, status: 'error', errorMsg: msg });
     });
     setItems(prev => {
       // 覆蓋同名檔案：同名則以新檔案取代舊項目
@@ -114,7 +135,7 @@ function App() {
       }
       return next;
     });
-  }, []);
+  }, [maxSizeMB]);
 
   // trigger processing on state changes
   useEffect(() => {
@@ -126,8 +147,34 @@ function App() {
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     accept: { 'image/jpeg': ['.jpg', '.jpeg'] },
     maxFiles: 100,
+    maxSize: maxSizeMB * 1024 * 1024, // 動態最大檔案大小
     onDrop,
     multiple: true,
+    getFilesFromEvent: async (event: any) => {
+      // 過濾資料夾，僅接受檔案
+      const files: File[] = [];
+      let hasDirectory = false;
+      const dt = event?.dataTransfer;
+      if (dt && dt.items && typeof dt.items[0]?.webkitGetAsEntry === 'function') {
+        for (let i = 0; i < dt.items.length; i++) {
+          const item = dt.items[i];
+          const entry = item.webkitGetAsEntry?.();
+          if (entry && entry.isDirectory) {
+            hasDirectory = true;
+            continue;
+          }
+          const f = item.getAsFile?.();
+          if (f) files.push(f);
+        }
+      } else if ((event?.target as HTMLInputElement)?.files) {
+        const list = (event.target as HTMLInputElement).files as FileList;
+        for (let i = 0; i < list.length; i++) files.push(list[i]);
+      }
+      if (hasDirectory) {
+        console.log('忽略資料夾：拖入的項目包含資料夾，僅處理檔案');
+      }
+      return files;
+    },
   });
 
   return (
@@ -145,6 +192,10 @@ function App() {
       </div>
       <div className="pane right-pane">
         <div className="pane-header">拖拉上傳 JPG（最多100張）</div>
+        <label className="max-size-label">
+          最大檔案大小（MB）：
+          <input type="number" min={1} max={20} value={maxSizeMB} onChange={e => setMaxSizeMB(Number(e.target.value))} />
+        </label>
         <div className={`dropzone ${isDragActive ? 'active' : ''}`} {...getRootProps()}>
           <input {...getInputProps()} />
           {isDragActive ? '放開以上傳' : '拖拉或點擊選取 JPG 檔案'}
