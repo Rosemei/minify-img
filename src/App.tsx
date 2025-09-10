@@ -177,15 +177,25 @@ function App() {
     },
   });
 
+  // 刪除檔案（依 index）
+  const handleDelete = (idx: number) => {
+    setItems(prev => {
+      // 釋放 URL
+      if (prev[idx]?.previewDataUrl) URL.revokeObjectURL(prev[idx].previewDataUrl);
+      return prev.filter((_, i) => i !== idx);
+    });
+  };
+
   return (
     <div className="app-root">
       <div className="pane left-pane">
         <div className="pane-header">縮圖預覽</div>
         <div className="thumbs">
-          {items.filter(i => i.status === 'done' && i.previewDataUrl).map(i => (
+          {items.filter(i => i.status === 'done' && i.previewDataUrl).map((i, idx) => (
             <div className="thumb" key={i.id}>
               <img src={i.previewDataUrl} alt={i.name} />
               <div className="thumb-caption" title={i.name}>{i.name}</div>
+              <button onClick={() => handleDelete(idx)} className="delete-button">×</button>
             </div>
           ))}
         </div>
