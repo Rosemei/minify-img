@@ -13,11 +13,19 @@ interface ItemState {
   previewDataUrl?: string;
 }
 
+interface PreviewItem {
+  id: string;
+  name: string;
+  dataUrl: string;
+}
+
 function App() {
   const [items, setItems] = useState<ItemState[]>([]);
-  const [maxSizeMB, setMaxSizeMB] = useState(2); // 預設2MB
+  const [maxSizeMB, setMaxSizeMB] = useState(5); // 預設2MB
+  const [previews, setPreviews] = useState<PreviewItem[]>([]);
   const itemsRef = useRef<ItemState[]>(items);
   const processingRef = useRef(false);
+  const clearedThisDragRef = useRef(false);
 
   // keep ref in sync to avoid stale closures
   useEffect(() => {
@@ -74,7 +82,16 @@ function App() {
     setItems(prev => prev.map((it, idx) => idx === nextIndex ? { ...it, status: 'processing' } : it));
     try {
       const dataUrl = await compressImage(current.file);
+      // 更新處理結果
       setItems(prev => prev.map((it, idx) => idx === nextIndex ? { ...it, status: 'done', previewDataUrl: dataUrl } : it));
+      // 更新獨立縮圖清單：同檔名則覆蓋
+      setPreviews(prev => {
+        const existedIdx = prev.findIndex(p => p.name === current.name);
+        const next: PreviewItem[] = [...prev];
+        const newItem: PreviewItem = { id: crypto.randomUUID(), name: current.name, dataUrl };
+        if (existedIdx >= 0) next[existedIdx] = newItem; else next.push(newItem);
+        return next;
+      });
     } catch (err: any) {
       setItems(prev => prev.map((it, idx) => idx === nextIndex ? { ...it, status: 'error', errorMsg: err?.message || '未知錯誤' } : it));
     } finally {
@@ -161,6 +178,20 @@ function App() {
     maxSize: maxSizeMB * 1024 * 1024, // 動態最大檔案大小
     onDrop,
     multiple: true,
+    onDragEnter: () => {
+      if (!clearedThisDragRef.current) {
+        processingRef.current = false;
+        setItems([]);
+        clearedThisDragRef.current = true;
+      }
+    },
+    onDragLeave: () => {
+      clearedThisDragRef.current = false;
+    },
+    onFileDialogOpen: () => {
+      processingRef.current = false;
+      setItems([]);
+    },
     getFilesFromEvent: async (event: any) => {
       // 過濾資料夾，僅接受檔案
       const files: File[] = [];
@@ -188,13 +219,9 @@ function App() {
     },
   });
 
-  // 刪除檔案（依 index）
-  const handleDelete = (idx: number) => {
-    setItems(prev => {
-      // 釋放 URL
-      if (prev[idx]?.previewDataUrl) URL.revokeObjectURL(prev[idx].previewDataUrl);
-      return prev.filter((_, i) => i !== idx);
-    });
+  // 刪除縮圖（不影響 items）
+  const handleDeletePreview = (id: string) => {
+    setPreviews(prev => prev.filter(p => p.id !== id));
   };
 
   return (
@@ -202,11 +229,11 @@ function App() {
       <div className="pane left-pane">
         <div className="pane-header">縮圖預覽</div>
         <div className="thumbs">
-          {items.filter(i => i.status === 'done' && i.previewDataUrl).map((i, idx) => (
-            <div className="thumb" key={i.id}>
-              <img src={i.previewDataUrl} alt={i.name} />
-              <div className="thumb-caption" title={i.name}>{i.name}</div>
-              <button onClick={() => handleDelete(idx)} className="delete-button">×</button>
+          {previews.map(p => (
+            <div className="thumb" key={p.id}>
+              <img src={p.dataUrl} alt={p.name} />
+              <div className="thumb-caption" title={p.name}>{p.name}</div>
+              <button onClick={() => handleDeletePreview(p.id)} className="delete-button">×</button>
             </div>
           ))}
         </div>
