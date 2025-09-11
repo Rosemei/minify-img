@@ -10,13 +10,12 @@ interface ItemState {
   name: string;
   status: ProcessStatus;
   errorMsg?: string;
-  previewDataUrl?: string;
 }
 
 interface PreviewItem {
   id: string;
   name: string;
-  dataUrl: string;
+  src: string;
 }
 
 function App() {
@@ -27,6 +26,17 @@ function App() {
   const processingRef = useRef(false);
   const clearedThisDragRef = useRef(false);
 
+  // 將縮圖更新封裝，未來可改為在 API 檢查成功後呼叫
+  const upsertPreview = useCallback((name: string, src: string) => {
+    setPreviews(prev => {
+      const existedIdx = prev.findIndex(p => p.name === name);
+      const next: PreviewItem[] = [...prev];
+      const newItem: PreviewItem = { id: crypto.randomUUID(), name, src };
+      if (existedIdx >= 0) next[existedIdx] = newItem; else next.push(newItem);
+      return next;
+    });
+  }, []);
+
   // keep ref in sync to avoid stale closures
   useEffect(() => {
     itemsRef.current = items;
@@ -35,7 +45,7 @@ function App() {
   const totalCount = items.length;
   const processedCount = useMemo(() => items.filter(i => i.status === 'done' || i.status === 'error').length, [items]);
   const progressPercent = totalCount === 0 ? 0 : Math.round((processedCount / totalCount) * 100);
-  const remainingSlots = useMemo(() => Math.max(0, 100 - items.length), [items.length]);
+  const remainingSlots = useMemo(() => Math.max(0, 100 - previews.length), [previews.length]);
 
   const compressImage = useCallback(async (file: File): Promise<string> => {
     return new Promise((resolve, reject) => {
@@ -83,15 +93,9 @@ function App() {
     try {
       const dataUrl = await compressImage(current.file);
       // 更新處理結果
-      setItems(prev => prev.map((it, idx) => idx === nextIndex ? { ...it, status: 'done', previewDataUrl: dataUrl } : it));
-      // 更新獨立縮圖清單：同檔名則覆蓋
-      setPreviews(prev => {
-        const existedIdx = prev.findIndex(p => p.name === current.name);
-        const next: PreviewItem[] = [...prev];
-        const newItem: PreviewItem = { id: crypto.randomUUID(), name: current.name, dataUrl };
-        if (existedIdx >= 0) next[existedIdx] = newItem; else next.push(newItem);
-        return next;
-      });
+      setItems(prev => prev.map((it, idx) => idx === nextIndex ? { ...it, status: 'done' } : it));
+      // 更新獨立縮圖清單：同檔名則覆蓋（未來改為 API 檢查成功後呼叫）
+      upsertPreview(current.name, dataUrl);
     } catch (err: any) {
       setItems(prev => prev.map((it, idx) => idx === nextIndex ? { ...it, status: 'error', errorMsg: err?.message || '未知錯誤' } : it));
     } finally {
@@ -231,7 +235,7 @@ function App() {
         <div className="thumbs">
           {previews.map(p => (
             <div className="thumb" key={p.id}>
-              <img src={p.dataUrl} alt={p.name} />
+              <img src={p.src} alt={p.name} />
               <div className="thumb-caption" title={p.name}>{p.name}</div>
               <button onClick={() => handleDeletePreview(p.id)} className="delete-button">×</button>
             </div>
