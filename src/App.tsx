@@ -63,6 +63,7 @@ function App() {
   }, []);
 
   const processNext = useCallback(async () => {
+    console.log('processNext', processingRef.current);
     if (processingRef.current) return;
     const currentItems = itemsRef.current;
     const nextIndex = currentItems.findIndex(i => i.status === 'pending');
@@ -81,10 +82,19 @@ function App() {
   }, [compressImage]);
 
   const onDrop = useCallback((acceptedFiles: File[], fileRejections: any[]) => {
-    // 依目前總數限制本次可接受的數量
+    // 若 react-dropzone 因 maxFiles 直接拒絕（acceptedFiles 可能為空），改為提示並中止
+    const hasTooManyRejection = Array.isArray(fileRejections) && fileRejections.some((rej: any) =>
+      Array.isArray(rej?.errors) && rej.errors.some((e: any) => e?.code === 'too-many-files')
+    );
+    if (hasTooManyRejection) {
+      alert('Too many files');
+      return;
+    }
+
+    // 依目前總數限制本次可接受的數量（包含已存在的 items）
     const remaining = Math.max(0, 100 - itemsRef.current.length);
     if (acceptedFiles.length > remaining) {
-      alert(`本次可加入的檔案上限為 ${remaining} 個`);
+      alert('Too many files');
       return;
     }
     const prepared: ItemState[] = [];
