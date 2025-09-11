@@ -27,6 +27,7 @@ function App() {
   const totalCount = items.length;
   const processedCount = useMemo(() => items.filter(i => i.status === 'done' || i.status === 'error').length, [items]);
   const progressPercent = totalCount === 0 ? 0 : Math.round((processedCount / totalCount) * 100);
+  const remainingSlots = useMemo(() => Math.max(0, 100 - items.length), [items.length]);
 
   const compressImage = useCallback(async (file: File): Promise<string> => {
     return new Promise((resolve, reject) => {
@@ -156,7 +157,7 @@ function App() {
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     accept: { 'image/jpeg': ['.jpg', '.jpeg'] },
-    maxFiles: 100,
+    maxFiles: remainingSlots,
     maxSize: maxSizeMB * 1024 * 1024, // 動態最大檔案大小
     onDrop,
     multiple: true,
